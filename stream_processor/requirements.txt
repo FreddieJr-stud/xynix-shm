@@ -1,0 +1,19 @@
+# Stream Processor Dependencies
+
+# Kafka
+kafka-python>=2.0.2
+
+# Database
+psycopg2-binary>=2.9.9
+
+# Redis (state persistence)
+redis>=5.0.0
+
+# Data processing
+numpy>=1.26.0
+
+# Configuration
+python-dotenv>=1.0.0
+
+# Date/time handling
+python-dateutil>=2.8.2
