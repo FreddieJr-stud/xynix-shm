@@ -1,0 +1,18 @@
+{
+  "name": "mqtt-source-connector",
+  "config": {
+    "connector.class": "com.datamountaineer.streamreactor.connect.mqtt.source.MqttSourceConnector",
+    "tasks.max": "1",
+    "connect.mqtt.hosts": "tcp://mosquitto:1883",
+    "connect.mqtt.username": "shm_user",
+    "connect.mqtt.password": "shm_secure_password_2024",
+    "connect.mqtt.service.quality": "1",
+    "connect.mqtt.kcql": "INSERT INTO `shm-readings-raw` SELECT * FROM `shm/#` WITHCONVERTER=`com.datamountaineer.streamreactor.connect.converters.source.JsonSimpleConverter`",
+    "connect.mqtt.client.id": "shm-mqtt-source",
+    "connect.mqtt.connection.timeout": "30000",
+    "connect.mqtt.connection.clean": "true",
+    "connect.mqtt.connection.keep.alive": "60000",
+    "key.converter": "org.apache.kafka.connect.storage.StringConverter",
+    "value.converter": "org.apache.kafka.connect.storage.StringConverter"
+  }
+}
