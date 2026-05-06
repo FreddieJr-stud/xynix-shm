@@ -1,0 +1,389 @@
+version: '3.8'
+
+# =============================================================================
+# Smart City Structural Health Monitoring Platform
+# Docker Compose Configuration
+# =============================================================================
+
+services:
+  # ---------------------------------------------------------------------------
+  # Message Broker - Eclipse Mosquitto (MQTT)
+  # ---------------------------------------------------------------------------
+  mosquitto:
+    image: eclipse-mosquitto:2.0
+    container_name: shm-mosquitto
+    ports:
+      - "1883:1883"
+      - "9001:9001"
+    volumes:
+      - ./config/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./config/mosquitto/password.txt:/mosquitto/config/password.txt:ro
+      - mosquitto_data:/mosquitto/data
+      - mosquitto_log:/mosquitto/log
+    networks:
+      - shm-network
+    healthcheck:
+      test: ["CMD", "mosquitto_sub", "-h", "localhost", "-t", "$$SYS/#", "-C", "1", "-u", "${MQTT_USERNAME:-shm_user}", "-P", "${MQTT_PASSWORD:-shm_secure_password_2024}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # Zookeeper - Kafka Dependency
+  # ---------------------------------------------------------------------------
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    container_name: shm-zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "2181:2181"
+    volumes:
+      - zookeeper_data:/var/lib/zookeeper/data
+      - zookeeper_log:/var/lib/zookeeper/log
+    networks:
+      - shm-network
+    healthcheck:
+      test: ["CMD", "nc", "-z", "localhost", "2181"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # Apache Kafka - Message Streaming
+  # ---------------------------------------------------------------------------
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: shm-kafka
+    depends_on:
+      zookeeper:
+        condition: service_healthy
+    ports:
+      - "9092:9092"
+      - "29092:29092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_NUM_PARTITIONS: 6
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 1
+      KAFKA_LOG_RETENTION_HOURS: 168  # 7 days
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    networks:
+      - shm-network
+    healthcheck:
+      test: ["CMD", "kafka-topics", "--bootstrap-server", "localhost:9092", "--list"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # Kafka Topics Initialization
+  # ---------------------------------------------------------------------------
+  kafka-init:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: shm-kafka-init
+    depends_on:
+      kafka:
+        condition: service_healthy
+    command: >
+      bash -c "
+        echo 'Creating Kafka topics...'
+        kafka-topics --create --if-not-exists --bootstrap-server kafka:9092 --partitions 6 --replication-factor 1 --topic shm-readings-raw
+        kafka-topics --create --if-not-exists --bootstrap-server kafka:9092 --partitions 6 --replication-factor 1 --topic shm-readings-processed
+        kafka-topics --create --if-not-exists --bootstrap-server kafka:9092 --partitions 3 --replication-factor 1 --topic shm-alerts
+        kafka-topics --create --if-not-exists --bootstrap-server kafka:9092 --partitions 3 --replication-factor 1 --topic shm-zone-health
+        echo 'Topics created successfully!'
+        kafka-topics --list --bootstrap-server kafka:9092
+      "
+    networks:
+      - shm-network
+
+  # ---------------------------------------------------------------------------
+  # Kafka Connect - MQTT Source Connector
+  # ---------------------------------------------------------------------------
+  kafka-connect:
+    image: confluentinc/cp-kafka-connect-base:7.5.0
+    container_name: shm-kafka-connect
+    depends_on:
+      kafka:
+        condition: service_healthy
+      mosquitto:
+        condition: service_healthy
+    ports:
+      - "8083:8083"
+    environment:
+      CONNECT_BOOTSTRAP_SERVERS: kafka:9092
+      CONNECT_REST_ADVERTISED_HOST_NAME: kafka-connect
+      CONNECT_REST_PORT: 8083
+      CONNECT_GROUP_ID: shm-connect-group
+      CONNECT_CONFIG_STORAGE_TOPIC: _shm-connect-configs
+      CONNECT_OFFSET_STORAGE_TOPIC: _shm-connect-offsets
+      CONNECT_STATUS_STORAGE_TOPIC: _shm-connect-status
+      CONNECT_CONFIG_STORAGE_REPLICATION_FACTOR: 1
+      CONNECT_OFFSET_STORAGE_REPLICATION_FACTOR: 1
+      CONNECT_STATUS_STORAGE_REPLICATION_FACTOR: 1
+      CONNECT_KEY_CONVERTER: org.apache.kafka.connect.storage.StringConverter
+      CONNECT_VALUE_CONVERTER: org.apache.kafka.connect.storage.StringConverter
+      CONNECT_PLUGIN_PATH: /usr/share/java,/usr/share/confluent-hub-components
+    volumes:
+      - ./ingestion:/etc/kafka-connect/connectors
+    networks:
+      - shm-network
+    command:
+      - bash
+      - -c
+      - |
+        echo "Installing Stream Reactor MQTT connector..."
+        confluent-hub install --no-prompt lensesio/stream-reactor:3.0.1
+        echo "Starting Kafka Connect..."
+        /etc/confluent/docker/run
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8083/connectors"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 90s
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # Redis - State Persistence Cache
+  # ---------------------------------------------------------------------------
+  redis:
+    image: redis:7-alpine
+    container_name: shm-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - shm-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # TimescaleDB - Time-Series Database
+  # ---------------------------------------------------------------------------
+  timescaledb:
+    image: timescale/timescaledb:latest-pg15
+    container_name: shm-timescaledb
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-shm_platform}
+      POSTGRES_USER: ${POSTGRES_USER:-shm_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-shm_db_password_2024}
+    volumes:
+      - timescaledb_data:/var/lib/postgresql/data
+      - ./database/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - ./database/seed_data.sql:/docker-entrypoint-initdb.d/02-seed.sql:ro
+    networks:
+      - shm-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-shm_admin} -d ${POSTGRES_DB:-shm_platform}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # Grafana - Visualization
+  # ---------------------------------------------------------------------------
+  grafana:
+    image: grafana/grafana:10.2.0
+    container_name: shm-grafana
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GF_SECURITY_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GF_SECURITY_ADMIN_PASSWORD:-shm_grafana_2024}
+      GF_INSTALL_PLUGINS: grafana-clock-panel,grafana-piechart-panel
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./config/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./config/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    networks:
+      - shm-network
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # Sensor Simulator
+  # ---------------------------------------------------------------------------
+  simulator:
+    build:
+      context: ./sensor_simulator
+      dockerfile: Dockerfile
+    container_name: shm-simulator
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+    environment:
+      MQTT_HOST: mosquitto
+      MQTT_PORT: 1883
+      MQTT_USERNAME: ${MQTT_USERNAME:-shm_user}
+      MQTT_PASSWORD: ${MQTT_PASSWORD:-shm_secure_password_2024}
+      SIMULATION_ACCELERATED: ${SIMULATION_ACCELERATED:-false}
+      SIMULATION_ACCELERATED_INTERVAL: ${SIMULATION_ACCELERATED_INTERVAL:-5}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    volumes:
+      - ./config/simulation.yaml:/app/config/simulation.yaml:ro
+    networks:
+      - shm-network
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # Stream Processor
+  # ---------------------------------------------------------------------------
+  processor:
+    build:
+      context: ./stream_processor
+      dockerfile: Dockerfile
+    container_name: shm-processor
+    depends_on:
+      kafka:
+        condition: service_healthy
+      timescaledb:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      DATABASE_URL: postgresql://${POSTGRES_USER:-shm_admin}:${POSTGRES_PASSWORD:-shm_db_password_2024}@timescaledb:5432/${POSTGRES_DB:-shm_platform}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    networks:
+      - shm-network
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # Alert Service
+  # ---------------------------------------------------------------------------
+  alerts:
+    build:
+      context: ./alerts
+      dockerfile: Dockerfile
+    container_name: shm-alerts
+    depends_on:
+      kafka:
+        condition: service_healthy
+      timescaledb:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      DATABASE_URL: postgresql://${POSTGRES_USER:-shm_admin}:${POSTGRES_PASSWORD:-shm_db_password_2024}@timescaledb:5432/${POSTGRES_DB:-shm_platform}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      ALERT_WEBHOOK_ENABLED: ${ALERT_WEBHOOK_ENABLED:-false}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    networks:
+      - shm-network
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # REST API (FastAPI)
+  # ---------------------------------------------------------------------------
+  api:
+    build:
+      context: ./api
+      dockerfile: Dockerfile
+    container_name: shm-api
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-shm_admin}:${POSTGRES_PASSWORD:-shm_db_password_2024}@timescaledb:5432/${POSTGRES_DB:-shm_platform}
+      API_HOST: 0.0.0.0
+      API_PORT: 8000
+      API_DEBUG: ${API_DEBUG:-true}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    networks:
+      - shm-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # MQTT Connector Registration
+  # ---------------------------------------------------------------------------
+  connector-init:
+    image: curlimages/curl:8.5.0
+    container_name: shm-connector-init
+    depends_on:
+      kafka-connect:
+        condition: service_healthy
+    volumes:
+      - ./ingestion/mqtt-source-connector.json:/connector.json:ro
+    networks:
+      - shm-network
+    command: >
+      sh -c "
+        echo 'Waiting for Kafka Connect to be ready...'
+        sleep 10
+        echo 'Registering MQTT Source Connector...'
+        curl -X POST -H 'Content-Type: application/json' \
+          --data @/connector.json \
+          http://kafka-connect:8083/connectors || true
+        echo 'Connector registration complete!'
+        curl http://kafka-connect:8083/connectors
+      "
+    restart: "no"
+
+# =============================================================================
+# Networks
+# =============================================================================
+networks:
+  shm-network:
+    driver: bridge
+    name: shm-network
+
+# =============================================================================
+# Volumes
+# =============================================================================
+volumes:
+  mosquitto_data:
+    name: shm-mosquitto-data
+  mosquitto_log:
+    name: shm-mosquitto-log
+  zookeeper_data:
+    name: shm-zookeeper-data
+  zookeeper_log:
+    name: shm-zookeeper-log
+  kafka_data:
+    name: shm-kafka-data
+  redis_data:
+    name: shm-redis-data
+  timescaledb_data:
+    name: shm-timescaledb-data
+  grafana_data:
+    name: shm-grafana-data
