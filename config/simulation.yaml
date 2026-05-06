@@ -1,0 +1,164 @@
+# =============================================================================
+# Sensor Simulation Configuration
+# Smart City Structural Health Monitoring Platform
+# =============================================================================
+
+simulation:
+  # Total number of sensors to simulate
+  num_sensors: 50
+
+  # Interval between readings (in seconds)
+  # Default: 900 (15 minutes) for realistic simulation
+  # Set to lower value (e.g., 5-10) for demo/testing
+  publish_interval_sec: 900
+
+  # Rate of anomaly injection (0.0 to 1.0)
+  # 0.02 = 2% of readings will have anomaly_detected: true
+  anomaly_rate: 0.02
+
+  # Rate of sensor failures (battery death, offline, etc.)
+  sensor_failure_rate: 0.01
+
+  # Enable accelerated mode for demos
+  accelerated_mode: false
+  accelerated_interval_sec: 5
+
+# -----------------------------------------------------------------------------
+# Zone Configuration
+# Based on real Pasig River sections in Metro Manila
+# -----------------------------------------------------------------------------
+zones:
+  - name: Zone-A
+    description: "Newer infrastructure - BGC/Makati section"
+    num_sensors: 20
+    degradation_baseline: 10  # Mostly healthy
+    degradation_variance: 5   # Low variance
+    structure_prefix: "PASIG-RW-A"
+    # Coordinates roughly near BGC/Makati area along Pasig River
+    center_lat: 14.5547
+    center_lon: 121.0509
+    coordinate_spread: 0.01  # Spread sensors within ~1km
+
+  - name: Zone-B
+    description: "Mixed age infrastructure - Mandaluyong section"
+    num_sensors: 15
+    degradation_baseline: 25  # Some minor/moderate degradation
+    degradation_variance: 10
+    structure_prefix: "PASIG-RW-B"
+    # Coordinates near Mandaluyong section
+    center_lat: 14.5764
+    center_lon: 121.0355
+    coordinate_spread: 0.008
+
+  - name: Zone-C
+    description: "Older infrastructure - Manila/Quiapo section"
+    num_sensors: 15
+    degradation_baseline: 40  # Higher baseline degradation
+    degradation_variance: 15
+    structure_prefix: "PASIG-RW-C"
+    # Coordinates near Manila/Quiapo section
+    center_lat: 14.5995
+    center_lon: 120.9842
+    coordinate_spread: 0.012
+
+# -----------------------------------------------------------------------------
+# Weather Simulation
+# Affects degradation readings
+# -----------------------------------------------------------------------------
+weather:
+  # Enable weather effects on readings
+  enabled: true
+
+  # Probability of rain event per simulation hour
+  rain_probability: 0.15
+
+  # How much rain affects degradation readings (multiplier)
+  rain_degradation_factor: 1.15
+
+  # Duration of rain effect after event (in readings)
+  rain_effect_duration: 4
+
+# -----------------------------------------------------------------------------
+# Sensor Device Configuration
+# Mimics real ESP32-based hardware specs
+# -----------------------------------------------------------------------------
+device:
+  # Battery simulation
+  initial_battery_min: 60
+  initial_battery_max: 100
+  battery_drain_per_reading: 0.1  # % per reading
+  solar_charge_rate: 0.5  # % per reading when solar_charging: true
+  solar_probability: 0.7  # Probability of solar charging during day
+
+  # Temperature simulation (internal device temp)
+  base_temp_c: 30
+  temp_variance: 8
+
+  # Firmware versions in fleet
+  firmware_versions:
+    - "1.4.2"
+    - "1.4.1"
+    - "1.3.9"
+
+  # Model version for ML inference
+  ml_model_version: "v2.3.1"
+
+# -----------------------------------------------------------------------------
+# Signal Characteristics
+# Based on real acoustic analysis parameters
+# -----------------------------------------------------------------------------
+signal:
+  sample_rate_hz: 44100
+  duration_ms: 500
+
+  # FFT configuration
+  fft_bins: 32
+
+  # Healthy structure frequency characteristics
+  healthy_dominant_freq_min: 800
+  healthy_dominant_freq_max: 1200
+
+  # Degraded structure shifts to lower frequencies
+  degraded_freq_shift_factor: 0.7
+
+  # Spectral characteristics
+  spectral_centroid_base: 1250
+  spectral_rolloff_base: 3200
+
+# -----------------------------------------------------------------------------
+# Classification Thresholds
+# Maps degradation_pct to classification labels
+# -----------------------------------------------------------------------------
+classification:
+  HEALTHY:
+    min: 0
+    max: 15
+  MINOR:
+    min: 15
+    max: 30
+  MODERATE:
+    min: 30
+    max: 50
+  SEVERE:
+    min: 50
+    max: 75
+  CRITICAL:
+    min: 75
+    max: 100
+
+# -----------------------------------------------------------------------------
+# MQTT Configuration
+# -----------------------------------------------------------------------------
+mqtt:
+  host: ${MQTT_HOST:-mosquitto}
+  port: ${MQTT_PORT:-1883}
+  username: ${MQTT_USERNAME:-shm_user}
+  password: ${MQTT_PASSWORD:-shm_secure_password_2024}
+
+  # Topic pattern: shm/{zone}/{sensor_id}/reading
+  topic_prefix: "shm"
+  qos: 1
+
+  # Reconnection settings
+  reconnect_delay_sec: 5
+  max_reconnect_attempts: 10
