@@ -23,7 +23,7 @@ services:
     networks:
       - shm-network
     healthcheck:
-      test: ["CMD", "mosquitto_sub", "-h", "localhost", "-t", "$$SYS/#", "-C", "1", "-u", "${MQTT_USERNAME:-shm_user}", "-P", "${MQTT_PASSWORD:-shm_secure_password_2024}"]
+      test: ["CMD", "mosquitto_sub", "-h", "localhost", "-t", "$$SYS/#", "-C", "1", "-u", "${MQTT_USERNAME:-shm_user}", "-P", "${MQTT_PASSWORD:-change-me-mqtt-password}"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -187,7 +187,7 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-shm_platform}
       POSTGRES_USER: ${POSTGRES_USER:-shm_admin}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-shm_db_password_2024}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-postgres-password}
     volumes:
       - timescaledb_data:/var/lib/postgresql/data
       - ./database/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
@@ -245,7 +245,7 @@ services:
       MQTT_HOST: mosquitto
       MQTT_PORT: 1883
       MQTT_USERNAME: ${MQTT_USERNAME:-shm_user}
-      MQTT_PASSWORD: ${MQTT_PASSWORD:-shm_secure_password_2024}
+      MQTT_PASSWORD: ${MQTT_PASSWORD:-change-me-mqtt-password}
       SIMULATION_ACCELERATED: ${SIMULATION_ACCELERATED:-false}
       SIMULATION_ACCELERATED_INTERVAL: ${SIMULATION_ACCELERATED_INTERVAL:-5}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
@@ -272,7 +272,7 @@ services:
         condition: service_completed_successfully
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-      DATABASE_URL: postgresql://${POSTGRES_USER:-shm_admin}:${POSTGRES_PASSWORD:-shm_db_password_2024}@timescaledb:5432/${POSTGRES_DB:-shm_platform}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-shm_admin}:${POSTGRES_PASSWORD:-change-me-postgres-password}@timescaledb:5432/${POSTGRES_DB:-shm_platform}
       REDIS_HOST: redis
       REDIS_PORT: 6379
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
@@ -297,7 +297,7 @@ services:
         condition: service_completed_successfully
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-      DATABASE_URL: postgresql://${POSTGRES_USER:-shm_admin}:${POSTGRES_PASSWORD:-shm_db_password_2024}@timescaledb:5432/${POSTGRES_DB:-shm_platform}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-shm_admin}:${POSTGRES_PASSWORD:-change-me-postgres-password}@timescaledb:5432/${POSTGRES_DB:-shm_platform}
       ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
       ALERT_WEBHOOK_ENABLED: ${ALERT_WEBHOOK_ENABLED:-false}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
@@ -319,7 +319,7 @@ services:
     ports:
       - "8000:8000"
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-shm_admin}:${POSTGRES_PASSWORD:-shm_db_password_2024}@timescaledb:5432/${POSTGRES_DB:-shm_platform}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-shm_admin}:${POSTGRES_PASSWORD:-change-me-postgres-password}@timescaledb:5432/${POSTGRES_DB:-shm_platform}
       API_HOST: 0.0.0.0
       API_PORT: 8000
       API_DEBUG: ${API_DEBUG:-true}

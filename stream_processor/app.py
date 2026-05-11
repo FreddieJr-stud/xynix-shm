@@ -43,7 +43,7 @@ class Config:
 
     DATABASE_URL = os.getenv(
         "DATABASE_URL",
-        "postgresql://shm_admin:shm_db_password_2024@timescaledb:5432/shm_platform"
+        "postgresql://shm_admin:change-me-postgres-password@timescaledb:5432/shm_platform"
     )
 
     # Batch settings

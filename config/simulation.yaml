@@ -153,7 +153,7 @@ mqtt:
   host: ${MQTT_HOST:-mosquitto}
   port: ${MQTT_PORT:-1883}
   username: ${MQTT_USERNAME:-shm_user}
-  password: ${MQTT_PASSWORD:-shm_secure_password_2024}
+  password: ${MQTT_PASSWORD:-change-me-mqtt-password}
 
   # Topic pattern: shm/{zone}/{sensor_id}/reading
   topic_prefix: "shm"

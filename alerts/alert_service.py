@@ -54,7 +54,7 @@ class AlertConfig:
         if self.database_url is None:
             self.database_url = os.getenv(
                 "DATABASE_URL",
-                "postgresql://shm_admin:shm_db_password_2024@timescaledb:5432/shm_platform"
+                "postgresql://shm_admin:change-me-postgres-password@timescaledb:5432/shm_platform"
             )
         if self.webhook_enabled is None:
             self.webhook_enabled = os.getenv("ALERT_WEBHOOK_ENABLED", "false").lower() == "true"

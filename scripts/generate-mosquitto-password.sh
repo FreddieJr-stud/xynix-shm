@@ -8,7 +8,7 @@ set -e
 
 # Default values
 USERNAME="${MQTT_USERNAME:-shm_user}"
-PASSWORD="${MQTT_PASSWORD:-shm_secure_password_2024}"
+PASSWORD="${MQTT_PASSWORD:-change-me-mqtt-password}"
 OUTPUT_FILE="./config/mosquitto/password.txt"
 
 echo "Generating Mosquitto password file..."
